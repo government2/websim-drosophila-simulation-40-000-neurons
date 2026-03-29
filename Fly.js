@@ -27,15 +27,19 @@ export class Fly {
     }
 
     initBody() {
-        // Simple fly body
-        const bodyGeo = new THREE.CapsuleGeometry(0.1, 0.2, 4, 8);
-        const bodyMat = new THREE.MeshStandardMaterial({ color: 0x111111 });
+        const bodyGeo = new THREE.CapsuleGeometry(0.12, 0.25, 4, 8);
+        const bodyMat = new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.2, metalness: 0.5 });
         const body = new THREE.Mesh(bodyGeo, bodyMat);
         body.rotation.x = Math.PI / 2;
         this.group.add(body);
 
-        const wingGeo = new THREE.BoxGeometry(0.4, 0.01, 0.15);
-        const wingMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.4 });
+        const wingGeo = new THREE.BoxGeometry(0.45, 0.01, 0.2);
+        const wingMat = new THREE.MeshStandardMaterial({ 
+            color: 0xffffff, 
+            transparent: true, 
+            opacity: 0.3,
+            side: THREE.DoubleSide 
+        });
         
         this.leftWing = new THREE.Mesh(wingGeo, wingMat);
         this.leftWing.position.set(0.2, 0.1, 0);
@@ -45,19 +49,17 @@ export class Fly {
         this.rightWing.position.set(-0.2, 0.1, 0);
         this.group.add(this.rightWing);
 
-        // Eyes
-        const eyeGeo = new THREE.SphereGeometry(0.05, 8, 8);
-        const eyeMat = new THREE.MeshStandardMaterial({ color: 0x880000 });
+        const eyeGeo = new THREE.SphereGeometry(0.06, 8, 8);
+        const eyeMat = new THREE.MeshStandardMaterial({ color: 0xcc0000, roughness: 0.1 });
         const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-        eyeL.position.set(0.06, 0.05, 0.15);
+        eyeL.position.set(0.07, 0.05, 0.15);
         this.group.add(eyeL);
         const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-        eyeR.position.set(-0.06, 0.05, 0.15);
+        eyeR.position.set(-0.07, 0.05, 0.15);
         this.group.add(eyeR);
     }
 
     update(dt, environment) {
-        // 1. Find nearest food
         let minDist = Infinity;
         let nearest = null;
         environment.fruits.forEach(f => {
@@ -69,83 +71,82 @@ export class Fly {
         });
         this.targetFood = nearest;
 
-        // 2. Prepare Brain Inputs
         let relativeFood = new THREE.Vector3(0, 0, 0);
         if (nearest) {
             relativeFood.copy(nearest.position).sub(this.group.position);
         }
         
+        // Brain Inputs: Food Vector, Velocity, Altitude, Light Level
         const inputs = [
-            relativeFood.x * 0.1,
-            relativeFood.y * 0.1,
-            relativeFood.z * 0.1,
+            relativeFood.x * 0.05,
+            relativeFood.y * 0.05,
+            relativeFood.z * 0.05,
             this.velocity.x * 0.1,
             this.velocity.y * 0.1,
             this.velocity.z * 0.1,
-            this.group.position.y * 0.1,
+            this.group.position.y * 0.05,
             environment.sun.intensity
         ];
 
-        // 3. Tick Brain
         const [lift, pitch, yaw, roll] = this.brain.tick(inputs);
 
-        // 4. Physics
-        // Gravity
+        // Physics
         this.acceleration.set(0, -9.81, 0);
 
-        // Apply Lift (from wings)
         const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(this.group.quaternion);
         const up = new THREE.Vector3(0, 1, 0).applyQuaternion(this.group.quaternion);
         
-        const totalLift = (lift + 1.1) * this.liftFactor; // Offset lift to counter gravity
+        const totalLift = (lift + 1.2) * this.liftFactor; 
         this.acceleration.addScaledVector(up, totalLift);
 
-        // Rotation
-        this.group.rotateX(pitch * dt * 2);
-        this.group.rotateY(yaw * dt * 2);
-        this.group.rotateZ(roll * dt * 2);
+        this.group.rotateX(pitch * dt * 3);
+        this.group.rotateY(yaw * dt * 3);
+        this.group.rotateZ(roll * dt * 3);
 
-        // Forward thrust (simplified fly mechanics)
-        this.acceleration.addScaledVector(forward, 2.0);
+        this.acceleration.addScaledVector(forward, 4.0);
 
-        // Dampen velocity (air resistance)
         this.velocity.addScaledVector(this.acceleration, dt);
-        this.velocity.multiplyScalar(0.98); 
+        this.velocity.multiplyScalar(0.97); 
         this.group.position.addScaledVector(this.velocity, dt);
 
-        // Boundaries
+        // Floor and Ceiling
         if (this.group.position.y < 0.1) {
             this.group.position.y = 0.1;
-            this.velocity.y *= -0.5;
+            this.velocity.y *= -0.2;
         }
-        if (this.group.position.y > 50) this.group.position.y = 50;
+        if (this.group.position.y > 60) {
+            this.group.position.y = 60;
+            this.velocity.y = 0;
+        }
 
-        // Wing Animation
-        const wingSpeed = 50 + (lift * 20);
-        this.leftWing.rotation.z = Math.sin(Date.now() * 0.1) * 0.5;
-        this.rightWing.rotation.z = -Math.sin(Date.now() * 0.1) * 0.5;
+        // Animated Wings
+        const wingFreq = 60 + (lift * 20);
+        this.leftWing.rotation.z = Math.sin(Date.now() * 0.15) * 0.6;
+        this.rightWing.rotation.z = -Math.sin(Date.now() * 0.15) * 0.6;
 
-        // Eating Logic
+        // Eating & Reinforcement Logic
         if (nearest && minDist < 0.8) {
             const index = environment.fruits.indexOf(nearest);
             environment.fruits.splice(index, 1);
             this.scene.remove(nearest);
             this.eatenCount++;
-            environment.playSound('eat.mp3', 0.5);
+            environment.playSound('eat.mp3', 0.6);
             this.lastEatTime = performance.now();
+            
+            // "Remember" this experience - reinforce the neural patterns that led here
+            this.brain.reinforce(1.0); 
         }
 
-        // Sound Volume
         const camDist = this.group.position.distanceTo(this.scene.userData.cameraPos || this.group.position);
-        this.buzzSound.volume = Math.max(0, Math.min(0.2, 1 / (1 + camDist * 0.5)));
+        this.buzzSound.volume = Math.max(0, Math.min(0.25, 1.5 / (1 + camDist)));
     }
 
     getStatus() {
         if (this.targetFood) {
             const d = this.group.position.distanceTo(this.targetFood.position);
-            if (d < 5) return "Status: Feeding...";
-            return "Status: Approaching Food";
+            if (d < 3) return "Status: Learning/Feeding...";
+            return "Status: Hunting...";
         }
-        return "Status: Wandering...";
+        return "Status: Searching...";
     }
 }

@@ -10,36 +10,47 @@ export class Environment {
         
         this.initLights();
         this.initTerrain();
-        this.spawnTrees(10);
+        this.spawnTrees(15);
         
         this.lastFruitDrop = 0;
         this.fruitDropInterval = 5 * 60; // 5 minutes
+
+        // Initial food drop
+        for(let i=0; i<5; i++) this.dropFruit();
     }
 
     initLights() {
-        this.sun = new THREE.DirectionalLight(0xffffff, 1);
+        this.sun = new THREE.DirectionalLight(0xffffff, 2.0); // Brighter sun
+        this.sun.position.set(50, 100, 50);
         this.scene.add(this.sun);
-        this.ambient = new THREE.AmbientLight(0x404040, 0.5);
+        
+        this.ambient = new THREE.AmbientLight(0xffffff, 0.8); // Brighter ambient
         this.scene.add(this.ambient);
         
-        // Fog for atmosphere
-        this.scene.fog = new THREE.FogExp2(0x87ceeb, 0.01);
+        // Skybox
+        const loader = new THREE.TextureLoader();
+        loader.load('sky.png', (texture) => {
+            texture.mapping = THREE.EquirectangularReflectionMapping;
+            this.scene.background = texture;
+        });
+
+        // Softer, lighter fog
+        this.scene.fog = new THREE.FogExp2(0xcceeff, 0.005);
     }
 
     initTerrain() {
-        const geometry = new THREE.PlaneGeometry(1000, 1000, 50, 50);
-        // Add some noise to terrain
+        const geometry = new THREE.PlaneGeometry(1000, 1000, 60, 60);
         const pos = geometry.attributes.position;
         for (let i = 0; i < pos.count; i++) {
             const x = pos.getX(i);
             const y = pos.getY(i);
-            pos.setZ(i, Math.sin(x * 0.05) * Math.cos(y * 0.05) * 2);
+            pos.setZ(i, Math.sin(x * 0.05) * Math.cos(y * 0.05) * 1.5);
         }
         geometry.computeVertexNormals();
         
         const material = new THREE.MeshStandardMaterial({ 
-            color: 0x3a5a40, 
-            roughness: 0.8,
+            color: 0x88ab75, // Lighter, friendlier green
+            roughness: 0.9,
             flatShading: true
         });
         const plane = new THREE.Mesh(geometry, material);
@@ -48,23 +59,24 @@ export class Environment {
     }
 
     spawnTrees(count) {
-        const treeGeo = new THREE.CylinderGeometry(0.2, 0.5, 5, 8);
-        const leafGeo = new THREE.SphereGeometry(2, 8, 8);
-        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4a3728 });
-        const leafMat = new THREE.MeshStandardMaterial({ color: 0x2d6a4f });
+        const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5d4037 });
+        const leafMat = new THREE.MeshStandardMaterial({ color: 0x388e3c });
 
         for (let i = 0; i < count; i++) {
             const tree = new THREE.Group();
-            const trunk = new THREE.Mesh(treeGeo, trunkMat);
-            trunk.position.y = 2.5;
+            
+            const trunkGeo = new THREE.CylinderGeometry(0.3, 0.6, 6, 8);
+            const trunk = new THREE.Mesh(trunkGeo, trunkMat);
+            trunk.position.y = 3;
             tree.add(trunk);
 
+            const leafGeo = new THREE.SphereGeometry(2.5, 8, 8);
             const leaves = new THREE.Mesh(leafGeo, leafMat);
-            leaves.position.y = 5;
+            leaves.position.y = 6;
             tree.add(leaves);
 
-            const x = (Math.random() - 0.5) * 200;
-            const z = (Math.random() - 0.5) * 200;
+            const x = (Math.random() - 0.5) * 300;
+            const z = (Math.random() - 0.5) * 300;
             tree.position.set(x, 0, z);
             
             this.scene.add(tree);
@@ -74,23 +86,20 @@ export class Environment {
 
     dropFruit() {
         const tree = this.trees[Math.floor(Math.random() * this.trees.length)];
-        const fruitGeo = new THREE.SphereGeometry(0.2, 8, 8);
-        const fruitMat = new THREE.MeshStandardMaterial({ color: 0xff0000 });
+        const fruitGeo = new THREE.SphereGeometry(0.25, 8, 8);
+        const fruitMat = new THREE.MeshStandardMaterial({ color: 0xff4444, emissive: 0x330000 });
         const fruit = new THREE.Mesh(fruitGeo, fruitMat);
         
         fruit.position.copy(tree.position);
-        fruit.position.y = 5;
+        fruit.position.y = 6;
         
-        // Physics properties
         fruit.userData = {
-            velocity: new THREE.Vector3(0, 0, 0),
+            velocity: new THREE.Vector3((Math.random()-0.5)*2, 0, (Math.random()-0.5)*2),
             isGrounded: false
         };
 
         this.scene.add(fruit);
         this.fruits.push(fruit);
-        
-        this.playSound('drop.mp3', 0.2);
     }
 
     update(dt) {
@@ -98,45 +107,45 @@ export class Environment {
         const cycleProgress = (this.time % this.dayCycleDuration) / this.dayCycleDuration;
         const sunAngle = cycleProgress * Math.PI * 2;
         
-        // Position sun
         this.sun.position.set(
-            Math.cos(sunAngle) * 100,
-            Math.sin(sunAngle) * 100,
-            20
+            Math.cos(sunAngle) * 200,
+            Math.sin(sunAngle) * 200,
+            100
         );
         
-        // Colors based on sun height
-        const dayColor = new THREE.Color(0x87ceeb);
-        const nightColor = new THREE.Color(0x000105);
-        const sunsetColor = new THREE.Color(0xff5f1f);
-        
-        let skyColor;
         const sunHeight = Math.sin(sunAngle);
-        if (sunHeight > 0.2) skyColor = dayColor;
-        else if (sunHeight > -0.2) skyColor = sunsetColor;
-        else skyColor = nightColor;
         
-        this.scene.background = skyColor;
-        this.scene.fog.color = skyColor;
-        this.sun.intensity = Math.max(0, sunHeight * 1.5);
-        this.ambient.intensity = Math.max(0.1, sunHeight * 0.5 + 0.2);
+        // If we don't have the sky texture yet, use colors
+        if (!this.scene.background || !(this.scene.background instanceof THREE.Texture)) {
+            const dayColor = new THREE.Color(0x87ceeb);
+            const nightColor = new THREE.Color(0x000105);
+            const sunsetColor = new THREE.Color(0xffaa88);
+            let skyColor;
+            if (sunHeight > 0.3) skyColor = dayColor;
+            else if (sunHeight > -0.1) skyColor = sunsetColor;
+            else skyColor = nightColor;
+            this.scene.background = skyColor;
+            this.scene.fog.color = skyColor;
+        }
+        
+        this.sun.intensity = Math.max(0, sunHeight * 2.5);
+        this.ambient.intensity = Math.max(0.2, sunHeight * 0.6 + 0.4);
 
-        // Update Fruits Physics
         for (let i = this.fruits.length - 1; i >= 0; i--) {
             const f = this.fruits[i];
             if (!f.userData.isGrounded) {
                 f.userData.velocity.y -= 9.81 * dt;
                 f.position.addScaledVector(f.userData.velocity, dt);
                 
-                if (f.position.y < 0.2) {
-                    f.position.y = 0.2;
+                if (f.position.y < 0.25) {
+                    f.position.y = 0.25;
                     f.userData.isGrounded = true;
                     f.userData.velocity.set(0, 0, 0);
+                    this.playSound('drop.mp3', 0.1);
                 }
             }
         }
 
-        // Fruit spawning logic
         if (this.time - this.lastFruitDrop > this.fruitDropInterval) {
             this.dropFruit();
             this.lastFruitDrop = this.time;
